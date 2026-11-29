@@ -354,6 +354,21 @@ func Test_CatalogerWithParserByMediaType(t *testing.T) {
 	}
 }
 
+func TestWithParserByGlobsParsesOverlappingMatchesOnce(t *testing.T) {
+	var calls []string
+	parser := func(_ context.Context, _ file.Resolver, _ *Environment, reader file.LocationReadCloser) ([]pkg.Package, []artifact.Relationship, error) {
+		calls = append(calls, reader.RealPath)
+		return nil, nil, nil
+	}
+
+	resolver := file.NewMockResolverForPaths("testdata/a-path.txt")
+	cataloger := NewCataloger("overlap").WithParserByGlobs(parser, "**/a-path.txt", "**/*.txt")
+
+	_, _, err := cataloger.Catalog(context.Background(), resolver)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"testdata/a-path.txt"}, calls)
+}
+
 func Test_genericCatalogerReturnsErrors(t *testing.T) {
 	genericErrorReturning := NewCataloger("error returning").WithParserByGlobs(func(ctx context.Context, resolver file.Resolver, environment *Environment, locationReader file.LocationReadCloser) ([]pkg.Package, []artifact.Relationship, error) {
 		return []pkg.Package{

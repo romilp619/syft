@@ -19,13 +19,17 @@ catalogers:
             - '**/*.bom.*'
             - '**/*.bom'
             - '**/bom'
+            - '**/bom.json'
             - '**/*.sbom.*'
             - '**/*.sbom'
             - '**/sbom'
+            - '**/sbom.json'
             - '**/*.cdx.*'
             - '**/*.cdx'
+            - '**/*.cyclonedx.json'
             - '**/*.spdx.*'
             - '**/*.spdx'
+            - '**/*.dist-info/sboms/*'
         metadata_types: # AUTO-GENERATED
           - pkg.ApkDBEntry
         package_types: # AUTO-GENERATED

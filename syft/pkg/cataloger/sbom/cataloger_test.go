@@ -416,6 +416,8 @@ func Test_Cataloger_Globs(t *testing.T) {
 			expected: []string{
 				"bom",
 				"sbom",
+				"bom.json",
+				"sbom.json",
 				"app.syft.json",
 				"app.bom",
 				"app.sbom",
@@ -425,6 +427,11 @@ func Test_Cataloger_Globs(t *testing.T) {
 				"app.sbom.json",
 				"app.cdx.json",
 				"app.spdx.json",
+				"orjson.cyclonedx.json",
+				"orjson.spdx.json",
+				"site-packages/orjson-3.10.0.dist-info/sboms/opaque.json",
+				"site-packages/orjson-3.10.0.dist-info/sboms/orjson.cyclonedx.json",
+				"site-packages/orjson-3.10.0.dist-info/sboms/bom.json",
 			},
 		},
 	}
@@ -444,4 +451,48 @@ func Test_corruptSBOM(t *testing.T) {
 		FromFile(t, "testdata/glob-paths/app.spdx.json").
 		WithError().
 		TestParser(t, parseSBOM)
+}
+
+func Test_parseSBOM_arbitraryJSON(t *testing.T) {
+	// A conventional name is only a candidate. Bytes that do not decode as an SBOM
+	// must not become packages.
+	pkgtest.NewCatalogTester().
+		FromFile(t, "testdata/not-an-sbom/arbitrary.json").
+		WithError().
+		Expects(nil, nil).
+		TestParser(t, parseSBOM)
+}
+
+func Test_Cataloger_ConventionalNames(t *testing.T) {
+	// notes.json, data/package.json, other/sboms/custom.json, and the nested
+	// dist-info document are valid CycloneDX with distinctive component names.
+	// They must not be selected: arbitrary JSON is not an SBOM path, and PEP 770
+	// files sit directly in .dist-info/sboms/. not-an-sbom.json is selected by that
+	// directory and rejected by the decoder.
+	pkgtest.NewCatalogTester().
+		FromDirectory(t, "testdata/conventional").
+		WithErrorAssertion(func(t require.TestingT, err error, _ ...any) {
+			require.ErrorContains(t, err, "not-an-sbom.json")
+			require.ErrorContains(t, err, "sbom format not recognized")
+		}).
+		ExpectsPackageStrings([]string{
+			"bom-json @ 1.2.3 (bom.json)",
+			"sbom-json @ 1.2.3 (sbom.json)",
+			"cyclonedx-json @ 1.2.3 (orjson.cyclonedx.json)",
+			"spdx-json @ 1.2.3 (orjson.spdx.json)",
+			"dist-info-opaque @ 1.2.3 (site-packages/orjson-3.10.0.dist-info/sboms/opaque.json)",
+			"dist-info-cyclonedx @ 1.2.3 (site-packages/orjson-3.10.0.dist-info/sboms/orjson.cyclonedx.json)",
+			"dist-info-cdx @ 1.2.3 (site-packages/orjson-3.10.0.dist-info/sboms/auditwheel.cdx.json)",
+		}).
+		ExpectsResolverContentQueries([]string{
+			"bom.json",
+			"sbom.json",
+			"orjson.cyclonedx.json",
+			"orjson.spdx.json",
+			"site-packages/orjson-3.10.0.dist-info/sboms/opaque.json",
+			"site-packages/orjson-3.10.0.dist-info/sboms/orjson.cyclonedx.json",
+			"site-packages/orjson-3.10.0.dist-info/sboms/auditwheel.cdx.json",
+			"site-packages/orjson-3.10.0.dist-info/sboms/not-an-sbom.json",
+		}).
+		TestCataloger(t, NewCataloger())
 }
