@@ -63,6 +63,9 @@ func (c *Cataloger) WithParserByGlobs(parser Parser, globs ...string) *Cataloger
 	c.requesters = append(c.requesters,
 		func(resolver file.Resolver, _ Environment) []request {
 			var requests []request
+			// A path can satisfy more than one glob in this set, for example a PEP 770
+			// document whose basename is also a conventional SBOM name. Parse each file once.
+			seen := make(map[artifact.ID]struct{})
 			for _, g := range globs {
 				log.WithFields("glob", g).Trace("searching for paths matching glob")
 
@@ -71,12 +74,34 @@ func (c *Cataloger) WithParserByGlobs(parser Parser, globs ...string) *Cataloger
 					log.Debugf("unable to process glob=%q: %+v", g, err)
 					continue
 				}
-				requests = append(requests, makeRequests(parser, matches)...)
+				requests = append(requests, makeRequests(parser, unseenLocations(seen, matches))...)
 			}
 			return requests
 		},
 	)
 	return c
+}
+
+// unseenLocations returns matches whose coordinates have not already been selected.
+// A location with no ID is kept; dropping it would skip a file the resolver did return.
+func unseenLocations(seen map[artifact.ID]struct{}, matches []file.Location) []file.Location {
+	if len(matches) == 0 {
+		return nil
+	}
+	out := make([]file.Location, 0, len(matches))
+	for _, match := range matches {
+		id := match.ID()
+		if id == "" {
+			out = append(out, match)
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, match)
+	}
+	return out
 }
 
 func (c *Cataloger) WithParserByMimeTypes(parser Parser, types ...string) *Cataloger {
