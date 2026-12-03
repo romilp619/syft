@@ -63,6 +63,9 @@ func (c *Cataloger) WithParserByGlobs(parser Parser, globs ...string) *Cataloger
 	c.requesters = append(c.requesters,
 		func(resolver file.Resolver, _ Environment) []request {
 			var requests []request
+			// One path can satisfy more than one glob in this set. Parse each file once
+			// so the same document is not emitted twice.
+			seen := make(map[coordinateKey]struct{})
 			for _, g := range globs {
 				log.WithFields("glob", g).Trace("searching for paths matching glob")
 
@@ -71,12 +74,46 @@ func (c *Cataloger) WithParserByGlobs(parser Parser, globs ...string) *Cataloger
 					log.Debugf("unable to process glob=%q: %+v", g, err)
 					continue
 				}
-				requests = append(requests, makeRequests(parser, matches)...)
+				requests = append(requests, makeRequests(parser, unseenLocations(seen, matches))...)
 			}
 			return requests
 		},
 	)
 	return c
+}
+
+// coordinateKey identifies a file independent of the path used to reach it.
+// Coordinates are the location identity used everywhere else (Location.ID hashes them).
+type coordinateKey struct {
+	fileSystemID string
+	realPath     string
+	fullPath     string
+}
+
+func coordinatesKey(l file.Location) coordinateKey {
+	c := l.Coordinates
+	return coordinateKey{
+		fileSystemID: c.FileSystemID,
+		realPath:     c.RealPath,
+		fullPath:     c.FullPath,
+	}
+}
+
+// unseenLocations returns matches whose coordinates have not already been selected.
+func unseenLocations(seen map[coordinateKey]struct{}, matches []file.Location) []file.Location {
+	if len(matches) == 0 {
+		return nil
+	}
+	out := make([]file.Location, 0, len(matches))
+	for _, match := range matches {
+		key := coordinatesKey(match)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, match)
+	}
+	return out
 }
 
 func (c *Cataloger) WithParserByMimeTypes(parser Parser, types ...string) *Cataloger {
